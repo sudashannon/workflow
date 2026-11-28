@@ -4,6 +4,10 @@
 
 英文主文档见 [../README.md](../README.md)。
 
+<img src="hero.png" width="720" alt="示意图：终端 + work 列表侧栏">
+
+<sub>上图为概念示意图；下面是真实面板截图。</sub>
+
 <img src="../preview.png" width="430" alt="Works 面板">
 
 ## 它解决什么
@@ -20,6 +24,51 @@ Herdr 有 spaces/tabs/panes，但没有"我有哪些 work、哪个该清理、�
 - **需要时跳出去**：双击行开终端（该 work 根）；点成员/目录用 Files 打开对应 checkout；`o` 用 `glow` 在 tab 里打开。
 - 键盘优先：`j/k`、`g/G`、`enter`、`o`、`f`、`/`、`d`、`r`、`esc`；过滤框输入时不会误触快捷键。
 - 只读：不做任何 git 写、不执行 `gc --apply`、不删文件。
+
+
+## 这套工作流本身
+
+面板之所以长这样，是因为背后的约定：**一件工作 = 一个目录**，目录本身不是 git 仓库，git 检出放在它里面。仓库里的 `worktree-session` 技能（由 `install.sh` 安装）就是这套约定，面板只是它的一个视图。
+
+```mermaid
+graph TD
+  R["~/develop/<id>/（不是 git 仓库）"]
+  R --> S["SESSION.md — 唯一总体状态：目标/状态/当前/下一步/验收"]
+  R --> P["SESSION-<session-id>.md — 单会话私有、只追加"]
+  R --> N["notes/<topic>.md — 共享证据，从 SESSION.md 索引"]
+  R --> X["scripts/ — 作为产物保留的可复用脚本"]
+  R --> T[".agent-tmp/{scratch,retained} — 定义上就是临时的"]
+  R --> W["work.json — version 1：members / branch / base / MR"]
+  R --> G["repos/<name>/ — 原生 git worktree，按需每个仓库一份"]
+  G --> O["共享对象库（仓库自己的 .git），不随根复制"]
+```
+
+| 要点 | 说明 |
+|---|---|
+| 状态唯一来源 | 根 `SESSION.md`；状态取值 `active/paused/delivered/merged/archived/abandoned` |
+| 成员 | 原生 `git -C <repo> worktree add`；根永不 `git init`；全程不用 `omp worktree` 系列命令 |
+| Gitless 根 | 纯运维/研究/脚本默认用它：无成员、无 git 命令，`work.json` 恰为 `{"version":1,"members":[]}` |
+| 两层临时区 | `scratch/` 可随时删；`retained/` 归档时保留；证据进 `notes/` |
+| 审批 | 每个 git 写操作（worktree add/remove、分支、fetch、commit、push、rebase）都要针对具体仓库单独批准；"确认/好的"不算；一次批准不覆盖未列出的操作 |
+| 磁盘预算 | `status`（5GB 预算 + verdict）、`gc --days 7`（只删超龄 scratch）、`dedupe`（按 `(sha256, exec 位)` 硬链接同内容）、`members`（checkout + 借用对象库）、每周跨根 sweep、每日 hardlink-watch |
+| 份数上限 | 同一仓库在 `~/develop` 内最多 2 份 checkout；第三份没有边际收益（LFS 与相同文本可共享），多余份会出现在 `待清理` 分组 |
+| 审阅模式 | 先 `git --git-dir <repo> show/diff` 零工作区；确需目录才 `GIT_LFS_SKIP_SMUDGE=1` + `"lfsMode": "review"` + cone `sparse-checkout`；构建成员禁用 sparse |
+| base | `fetch` 后的最新 `main`，记录 40 位 `baseSha`；共享裸库禁止 shallow（补丁归档、merge-base、bisect 都依赖完整历史） |
+
+生命周期：`/work-start`（只建根并输出 `/move`，不实现任务）→ `/work-continue`（校验 manifest/成员、读 SESSION、报磁盘状态后继续）→ `/work-review`（只读审计）→ `/work-end`（MR 终态 + 成员检查 + 联合验证，整根归档后才允许删除；`pause` 保留现场）。
+
+面板与工作流的对应关系：
+
+| 面板元素 | 来自哪条事实 |
+|---|---|
+| 一行一个 work | `~/develop` 下一件工作一个根 |
+| `state · idle · dirty · worktrees` | `SESSION.md` 状态 + 成员 git 状态 |
+| `待清理 · N` 与每行大小 | 每周 sweep 的超龄 scratch 报告 |
+| `磁盘` 块与 `NEEDS CLEANUP` | `worktree-disk.py status`（预算/stale/root 属主/悬挂 worktree） |
+| 成员表 | `work.json` 的 members |
+| `SESSION.md` 渲染 | 根的 L0 索引，按 Markdown 读 |
+
+细节都在 `install/skills/worktree-session/`（`SKILL.md`、`references/`、`scripts/`、`templates/`），也就是面板实际调用的那套脚本。
 
 ## 安装
 

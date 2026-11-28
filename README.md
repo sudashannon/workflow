@@ -9,6 +9,10 @@
 
 [中文说明](docs/README.zh-CN.md)
 
+<img src="docs/hero.png" width="720" alt="Illustration: a terminal workspace with a work-list sidebar">
+
+<sub>Illustration of the idea. The screenshot below is the real panel.</sub>
+
 <img src="preview.png" width="430" alt="The Works panel: cleanup group, work list, disk verdict, goal/current/next, members">
 
 Herdr gives you spaces, tabs and panes over terminals — but nothing that answers *"which work roots do I have, which one needs cleanup, and what was I doing in it?"*. This layout adds that: a **Works** panel in the right dock, next to `Files` and `Changes`, plus a **Files** panel that renders Markdown instead of showing its source.
@@ -24,6 +28,60 @@ It is built for the `worktree-session` workflow (work roots at `~/develop/<id>/`
 - **Markdown-aware Files panel** — the dock's `Files` tab renders `.md` as a document and still uses the syntax-highlighted editor for everything else.
 - **Keyboard-first** — `j/k`, `g/G`, `enter`, `o`, `f`, `/`, `d`, `r`, `esc`; typing in the filter never triggers shortcuts.
 - **Read-only** — the panel never runs a git write, `gc --apply`, or deletes anything.
+
+## The workflow behind it
+
+The panel exists because of one convention: **one directory per piece of work**, outside git, with git checkouts inside it. This repo ships that convention as the `worktree-session` skill (installed by `install.sh`), and the panel is a window onto it.
+
+### A work root
+
+```mermaid
+graph TD
+  R["~/develop/<id>/  (not a git repository)"]
+  R --> S["SESSION.md — the only overall state: goal, state, current, next, acceptance"]
+  R --> P["SESSION-<session-id>.md — private, append-only log of one session"]
+  R --> N["notes/<topic>.md — shared evidence, indexed from SESSION.md"]
+  R --> X["scripts/ — reusable scripts kept as products"]
+  R --> T[".agent-tmp/{scratch,retained} — ephemeral by definition"]
+  R --> W["work.json — version 1 manifest: members, branches, base, MR"]
+  R --> G["repos/<name>/ — native git worktrees, one per touched repository"]
+  G --> O["shared object store (the repo's own .git), never copied per root"]
+```
+
+- **`SESSION.md` is the source of truth** for state (`active`, `paused`, `delivered`, `merged`, `archived`, `abandoned`) and for what the panel shows as goal / current / next.
+- **Members are plain `git worktree`s** created with `git -C <repo> worktree add`; the root itself is never a git repository, and the workflow never uses `omp worktree` commands.
+- **Gitless roots** are the default for pure ops, research or scripts: no members, no git commands, `work.json` is exactly `{"version":1,"members":[]}`. "Do not initialise git just to fit the workflow" is a rule, not a preference.
+- **Two temporary layers**: `scratch/` is throwaway (build trees, images, one-off scripts) and `retained/` survives archiving; evidence belongs in `notes/`, not in either.
+
+### Lifecycle
+
+| Command | What it guarantees |
+|---|---|
+| `/work-start` | Builds and verifies the root and manifest, then hands off with a single `/move <root>` line and stops — no implementation, no diff porting |
+| `/work-continue` | Resolves the root, validates the manifest and every member (branch, base, HEAD, dirty, MR state), reads `SESSION.md`, reports disk pressure, then continues |
+| `/work-review` | Read-only audit across all members; Gitless roots are validated without git commands |
+| `/work-end` | Requires required MRs terminal, per-member checks and combined validation; archives the **whole root** before anything is removed; `pause` keeps everything |
+
+### Rules the panel assumes
+
+- **Every git write is separately approved** per repository and per operation (`worktree add/remove`, branch, fetch, commit, push, rebase); a bare "确认" is not approval, and one approval never covers an unlisted operation.
+- **Disk is budgeted, not ignored**: `worktree-disk.py status` (5 GB budget, verdict), `gc --days 7` (stale scratch only; `retained/` never), `dedupe` (hard-links identical blobs grouped by `(sha256, exec bit)`), `members` (checkout + shared object accounting), plus a weekly cross-root sweep and a daily hard-link watcher.
+- **At most two checkouts per repository** in `~/develop`; a third has no marginal benefit because LFS blobs and identical text can be shared, and the panel's `待清理` group is where the leftovers surface.
+- **Review without a checkout first**: read `git --git-dir <repo> show/diff`; only if a directory is needed, create one with `GIT_LFS_SKIP_SMUDGE=1` + `"lfsMode": "review"` + a cone `sparse-checkout` of the subsystem under review. Build members keep a full checkout and never sparse.
+- **Base is the freshest `main`** (`fetch` first, record the 40-char `baseSha`); the shared bare repos are never made shallow, because patch archiving, `merge-base` and bisect all depend on real history.
+
+### Why the panel mirrors it
+
+| Panel element | Workflow fact it comes from |
+|---|---|
+| One row per work | One root per piece of work under `~/develop` |
+| `state · idle · dirty · worktrees` | `SESSION.md` state + member git status |
+| `待清理 · N` grouping and per-row size | The weekly sweep's stale-scratch report |
+| `磁盘` block and `NEEDS CLEANUP` | `worktree-disk.py status` (budget, stale, root-owned, dangling worktrees) |
+| Member table | `work.json` members (name, branch, dirty) |
+| `SESSION.md` rendering | The root's L0 index, read as Markdown |
+
+The skill's details live in `install/skills/worktree-session/{SKILL.md,references/,scripts/,templates/}` — including the script the panel shells out to.
 
 ## Requirements
 
