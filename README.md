@@ -166,6 +166,6 @@ Restart the window; Herdr falls back to its shipped `main` layout.
 
 ## Credits & license
 
-Apache-2.0 — see [LICENSE](LICENSE). `mods/tabs-work`, `mods/files-md` and `layouts/main-work.json` are modifications of components shipped with Herdr (also Apache-2.0); the exact changes are listed in [NOTICE](NOTICE). The panel itself is original work.
+Apache-2.0 — see [LICENSE](LICENSE). Release notes: [CHANGELOG.md](CHANGELOG.md). `mods/tabs-work`, `mods/files-md` and `layouts/main-work.json` are modifications of components shipped with Herdr (also Apache-2.0); the exact changes are listed in [NOTICE](NOTICE). The panel itself is original work.
 
 Built for [Herdr](https://herdr.dev) and the `worktree-session` workflow.

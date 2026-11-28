@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes to this layout are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions match git tags.
+
+## v0.1.0 — 2026-11-28
+
+First public version. A Herdr layout that puts a **Works** panel in the right
+dock and a **Markdown-rendering Files** panel next to it, plus the
+`worktree-session` workflow skills it reads.
+
+### Added
+
+- `mods/work-panel` — an inventory of every work root under `~/develop`:
+  - header with `N/M works`, last refresh time, `待清理` count and reclaimable size;
+  - filter matching `name` / `branch` / `state` / `kind`, falling back to
+    `goal` / `current` / `next` prose and labelling the result `· 内容匹配`;
+  - list grouped into `待清理` and `其他`, each row `name · state · idleDays · dirty · worktrees · goal`;
+  - detail block with the live disk verdict (`.agent-tmp`, `合计`, `NEEDS CLEANUP`,
+    stale and root-owned counts), `打开 work 目录`, `目标` / `当前` / `下一步`, and a member table;
+  - in-panel `SESSION.md` rendering through `TextView.markdown` (headings, lists,
+    tables, links, inline code), scrollable and selectable;
+  - keyboard: `j/k` `g/G` `enter` `o` `f` `/` `d` `r` `esc`; single click opens the
+    document, double click opens a terminal in that work root (`260ms` debounce);
+  - member rows and the work root open a `files-md` tree at that checkout;
+  - read-only: no git writes, no `gc --apply`, no deletions.
+- `mods/files-md` — clone of Herdr's Files panel that renders `md` / `markdown` / `mdx`
+  with `TextView.markdown` while keeping the syntax-highlighted editor for other
+  files; `props.folder` pins the tree to a folder instead of the focused terminal.
+- `mods/tabs-work` — clone of Herdr's tab bar with a `Works` panel button.
+- `layouts/main-work.json` — clone of Herdr's `main`: tab bar → `tabs-work`, right
+  panel visible, `work-panel` in the panel stack, `header: "tabs"`.
+- `install.sh` — idempotent installer: three mods + layout into the herdr-app home,
+  `worktree-session` and `herdr-messaging` skills into `~/.agents/skills` (symlinked
+  from `~/.claude/skills`), every replaced target backed up as `*.bak-<timestamp>`.
+- `RECIPE.md`, `preview.png`, `LICENSE` (Apache-2.0), `NOTICE` (derived-file list).
+
+### Notes
+
+- Data comes from the `worktree-session` skill: `worktree-status.sh` (60s cache of
+  `worktree-work.py list --root ~/develop`), `worktree-disk.py status`, the weekly
+  `worktree-disk-sweep` report and the daily `hardlink-watch` report.
+- `exec` with `wsl.exe` is given 120s/180s timeouts; the list keeps the last good
+  data and says `refresh failed · 显示上次数据` instead of blanking.
+- WSL only; the distro is the `WSL` constant in `mods/work-panel/main.js`.
+- Herdr rewrites its shipped mods and `layouts/main.json` on every start, so the
+  cloned files are the only ones that persist, and the window must restart once
+  after installing.
