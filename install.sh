@@ -4,7 +4,7 @@
 # What it does (idempotent, every existing target is backed up first):
 #   1. copies the three mods into   <HERDR_APP_HOME>/mods/{work-panel,tabs-work,files-md}
 #   2. copies the layout clone into <HERDR_APP_HOME>/layouts/main-work.json
-#   3. installs the skills into     ~/.agents/skills/{worktree-session,herdr-messaging}
+#   3. installs the skills from install/skills/ into ~/.agents/skills/{worktree-session,herdr-messaging}
 #      and links them from         ~/.claude/skills/ for Claude Code
 #
 # After installing, restart the herdr-app window: shipped mods/layouts are
@@ -64,7 +64,7 @@ echo "  installed $APP_HOME/layouts/main-work.json"
 echo
 echo "skills:"
 for s in worktree-session herdr-messaging; do
-  install_dir "$SRC/skills/$s" "$AGENTS_SKILLS/$s"
+  install_dir "$SRC/install/skills/$s" "$AGENTS_SKILLS/$s"
   mkdir -p "$CLAUDE_SKILLS"
   ln -sfn "../../.agents/skills/$s" "$CLAUDE_SKILLS/$s"
   echo "  linked   $CLAUDE_SKILLS/$s"

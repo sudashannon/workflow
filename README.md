@@ -52,13 +52,16 @@ Herdr App 的 **Works 面板**插件，加上 `worktree-session` 工作流技能
 ## 仓库结构
 
 ```
-mods/work-panel/     面板（main.js 是唯一要维护的源码）
-mods/tabs-work/      克隆：自带 tabs + Works 按钮
-mods/files-md/       克隆：自带 files + markdown 渲染 + props.folder
-layouts/main-work.json
-skills/worktree-session/   SKILL.md + references/ + scripts/ + templates/
-skills/herdr-messaging/    SKILL.md
+mods/work-panel/            面板本体（main.js 是唯一要维护的源码）
+mods/tabs-work/             克隆：自带 tabs + Works 按钮
+mods/files-md/              克隆：自带 files + markdown 渲染 + props.folder
+layouts/main-work.json      克隆：自带 main 布局，挂上 Works 面板
+install/skills/worktree-session/   SKILL.md + references/ + scripts/ + templates/
+install/skills/herdr-messaging/    SKILL.md
 install.sh
+RECIPE.md                   投稿/NPC 用的构建说明书
+preview.png                 面板截图
+LICENSE / NOTICE            Apache-2.0 与衍生来源声明
 ```
 
 `gpui-kit.d.ts`（779K）和 `jsconfig.json` 是 `mod.clone` 带来的编辑器提示文件，故意不纳入仓库；需要时运行 `herdr-app check <mod 目录>` 或重新 `mod.clone` 即可。
@@ -69,3 +72,12 @@ install.sh
 - `待清理 N` 分组来自每周 sweep 报告（静态），实时判定看选中项的磁盘块。
 - 面板宽度受限时详情改为上下堆叠；行内 goal 会截断。
 - 双击与单击共用去抖（260ms），快速连点两次会命中双击。
+
+## 发布到 Herdr 社区
+
+Herdr 用 GitHub topic 自动收录（无发布 CLI）：
+
+- 本仓库（layout 形态）加 topic **`herdr-layout`**，约一小时内出现在 <https://herdr.dev/layouts>。
+- 只收录一个 mod 时加 `herdr-mod`，出现在 <https://herdr.dev/mods>。
+
+`mods/tabs-work`、`mods/files-md`、`layouts/main-work.json` 衍生自 Herdr 自带文件（Apache-2.0），来源与改动写在 `NOTICE`。

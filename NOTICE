@@ -1,0 +1,17 @@
+herdr-workflow
+Copyright 2026 Leon Shan
+
+This repository is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+It contains modified copies of components shipped with Herdr (Apache-2.0):
+
+  mods/tabs-work/         derived from Herdr's shipped mods/tabs
+                          (one extra action: a "Works" panel button)
+  mods/files-md/          derived from Herdr's shipped mods/files
+                          (renders .md through TextView.markdown; adds props.folder)
+  layouts/main-work.json  derived from Herdr's shipped layouts/main.json
+                          (tabs block -> tabs-work; adds the work-panel block)
+
+mods/work-panel/ is original work.
+
+Herdr: https://herdr.dev
