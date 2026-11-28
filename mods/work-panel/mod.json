@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Works",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "Work 面板",
+      "command": "mod.open",
+      "args": { "name": "work-panel" },
+      "words": "work 工作 worktree develop 磁盘"
+    }
+  ]
+}

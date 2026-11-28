@@ -1,0 +1,5 @@
+# herdr-app generates these into mod folders; they are editor hints, not source.
+gpui-kit.d.ts
+jsconfig.json
+*.bak-*
+.DS_Store
