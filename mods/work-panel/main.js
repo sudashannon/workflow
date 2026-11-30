@@ -395,7 +395,8 @@ export default class WorkPanel extends View {
       .child(this.dot(t, w.state, 6))
       .child(div().flex_1().truncate().text_size(11.5).text_color(dim ? t.muted : t.foreground).child(String(w.name || "?")))
       .when(this.isOpen(roots, w.root), (el) => el.child(this.outline(t, "open", t.accent)))
-      .when(dirty > 0, (el) => el.child(this.chip(t, `${dirty} dirty`, t.working ?? t.muted, false)))
+      .when(dim, (el) => el.child(this.chip(t, "invalid", t.blocked ?? t.muted, false)))
+      .when(!dim && dirty > 0, (el) => el.child(this.chip(t, `${dirty} dirty`, t.working ?? t.muted, false)))
       .when(Boolean(flag), (el) => el.child(this.chip(t, `↺ ${flag}`, t.blocked ?? t.muted)));
   }
 
@@ -502,6 +503,9 @@ export default class WorkPanel extends View {
       w.root ? this.link(t, "open-root", "打开 work 目录", "files-md",
         () => run("tab.new", { mod: "files-md", props: { folder: w.root }, name: `files: ${w.name}`.slice(0, 28), focus: true })) : null,
       div().h(1).w_full().bg(tint(t.border, "99")),
+      (w.error || this.isInvalid(w))
+        ? this.field(t, "无效原因", String(w.error || w.next || "工作根校验失败").replace(/^工作根校验失败：/, ""), t.blocked ?? t.muted)
+        : null,
       this.diskView(t, w),
       w.goal ? this.field(t, "目标", w.goal) : null,
       w.current ? this.field(t, "当前", w.current, t.muted) : null,

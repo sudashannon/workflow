@@ -39,6 +39,9 @@ Works panel UI, reworked in the card language of the concept mock.
   reads with `cat` directly, waits 120 s like the inventory, and treats a non-zero exit
   or NUL bytes (WSL prints UTF-16 service errors, which used to render as mojibake) as
   an error with a retry hint.
+- An invalid root now explains itself: the row carries its `invalid` verdict and
+  the detail block shows the validator's reason (branch mismatch and friends)
+  instead of hiding it in a field the panel never rendered.
 - Card meta no longer prints defaults (`branch=main`, `1 wt`, `0d`, a state equal
   to its kind); the detail head no longer repeats `invalid` twice or prints `-`.
 - The selected card, the reclaimable-size pill and the goal bar now agree on which
