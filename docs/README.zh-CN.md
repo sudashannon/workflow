@@ -167,6 +167,21 @@ rm -rf ~/.agents/skills/{worktree-session,herdr-messaging} \
 - 三个克隆跟随 Herdr 自带文件，升级后可能落后于官方版本。
 - 只读设计，不做清理动作。
 
+## 示意图
+
+以下为概念图，不是截图；真实界面见上面的 `preview.png`。
+
+<table>
+<tr>
+<td width="50%"><img src="panel-dark.png" width="100%" alt="深色主题面板概念图"></td>
+<td width="50%"><img src="lifecycle.png" width="100%" alt="生命周期：start → continue → review → end"></td>
+</tr>
+<tr>
+<td><sub>深色主题面板：待清理分组、密排行、磁盘判定。</sub></td>
+<td><sub>面板所跟踪的生命周期：建根 → 续做 → 审阅 → 收尾。</sub></td>
+</tr>
+</table>
+
 ## 许可
 
 Apache-2.0（见 [LICENSE](../LICENSE)）。`mods/tabs-work`、`mods/files-md`、`layouts/main-work.json` 改自 Herdr 自带文件，改动点写在 [NOTICE](../NOTICE)。

@@ -222,6 +222,21 @@ Restart the window; Herdr falls back to its shipped `main` layout.
 - This repo carries the `herdr-layout` topic, so it is listed at <https://herdr.dev/layouts> (mods-only submissions use `herdr-mod` and appear at <https://herdr.dev/mods>).
 - `mods/work-panel/main.js` is the only file that normally needs changes; the clones exist so the shipped mods stay untouched.
 
+## Concept art
+
+Illustrations of the idea, not screenshots — the real UI is the `preview.png` above.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/panel-dark.png" width="100%" alt="Dark theme concept of the panel"></td>
+<td width="50%"><img src="docs/lifecycle.png" width="100%" alt="Lifecycle: start, continue, review, end"></td>
+</tr>
+<tr>
+<td><sub>Dark-theme panel concept: cleanup group, dense rows, disk verdict.</sub></td>
+<td><sub>The lifecycle the panel tracks: start → continue → review → end.</sub></td>
+</tr>
+</table>
+
 ## Credits & license
 
 Apache-2.0 — see [LICENSE](LICENSE). Release notes: [CHANGELOG.md](CHANGELOG.md). `mods/tabs-work`, `mods/files-md` and `layouts/main-work.json` are modifications of components shipped with Herdr (also Apache-2.0); the exact changes are listed in [NOTICE](NOTICE). The panel itself is original work.
