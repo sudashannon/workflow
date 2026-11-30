@@ -7,6 +7,7 @@ import { exec, theme, panes, run } from "herdr";
 const WSL = "Ubuntu-22.04";
 const READ = [
   'c=$(ls -t "$HOME"/.cache/omp-worktree-session/list-*.json 2>/dev/null | head -1)',
+  'echo "@@CACHE"; [ -n "$c" ] && stat -c %Y "$c" 2>/dev/null',
   'echo "@@WORKS"; [ -n "$c" ] && cat "$c" || echo "[]"',
   'echo "@@SWEEP"; head -60 "$HOME"/.local/state/worktree-disk-sweep/latest.md 2>/dev/null',
   'echo "@@HARDLINK"; head -30 "$HOME"/.local/state/hardlink-watch/latest.md 2>/dev/null',
@@ -71,6 +72,8 @@ export default class WorkPanel extends View {
     this.loading = true;
     this.error = null;
     this.updatedAt = 0;
+    this.cacheAt = 0;
+    this.rebuilding = false;
     this.sweep = "";
     this.sweepMap = new Map();
     this.hardlink = "";
@@ -97,6 +100,7 @@ export default class WorkPanel extends View {
         const r = await exec("wsl.exe", ["-d", WSL, "-e", "bash", "-lc", READ], { timeout: 120000 });
         const out = r.stdout || "";
         if (!out.includes("@@WORKS")) throw new Error(r.stderr || `wsl exit ${r.code}`);
+        this.cacheAt = Number(section(out, "CACHE") || 0) * 1000 || 0;
         const parsed = JSON.parse(section(out, "WORKS") || "[]");
         this.rows = Array.isArray(parsed) ? parsed : [];
         const sweep = section(out, "SWEEP");
@@ -202,6 +206,7 @@ export default class WorkPanel extends View {
     else if (k === "g") this.sel = 0;
     else if (k === "G") this.sel = Math.max(0, n - 1);
     else if (k === "r") this.refresh(cx);
+    else if (k === "R") this.rebuild(cx);
     else if (k === "enter") this.openSession();
     else if (k === "f") this.focusTerminal();
     else if (k === "/") { this.input.focus(); }
@@ -222,6 +227,25 @@ export default class WorkPanel extends View {
     cx.stop_propagation();
     this.loadDisk(cx);
     cx.notify();
+  }
+
+  rebuild(cx) {
+    if (this.rebuilding) return;
+    this.rebuilding = true;
+    cx.notify();
+    cx.spawn(async (c) => {
+      try {
+        // A cold scan takes ~4 min (git status across every member), so give it room.
+        await exec("wsl.exe", ["-d", WSL, "-e", "bash", "-lc",
+          '"$HOME/.agents/skills/worktree-session/scripts/worktree-status.sh" --json --refresh >/dev/null 2>&1; true'],
+          { timeout: 900000 });
+      } catch (_e) {
+        // keep the previous cache; the header keeps showing its age
+      }
+      this.rebuilding = false;
+      c.notify();
+      this.refresh(c);
+    });
   }
 
   openSession() {
@@ -560,7 +584,8 @@ export default class WorkPanel extends View {
   status(t) {
     const bits = [`${this.visible().length}/${this.rows.length}`];
     if (this.loading) bits.push("refreshing");
-    if (this.updatedAt) bits.push(age(this.updatedAt));
+    if (this.cacheAt) bits.push(`清单 ${age(this.cacheAt)}`);
+    else if (this.updatedAt) bits.push(age(this.updatedAt));
     if (this.mode === "cleanup") bits.push("只看待清理");
     if (this.mode === "invalid") bits.push("只看无效");
     if (this.bodySearch) bits.push("内容匹配");
@@ -609,6 +634,9 @@ export default class WorkPanel extends View {
       .child(h_flex().px(12).py(8).gap(8).items_center().border_b(1).border_color(tint(t.border, "cc"))
         .child(div().flex_none().text_size(13).font_weight(600).text_color(t.foreground).child("Works"))
         .child(div().flex_1().truncate().text_size(10).text_color(t.dim).child(this.status(t)))
+        .when(this.rebuilding, (el) => el.child(this.chip(t, "重建清单…", t.accent, false)))
+        .when(!this.rebuilding && this.cacheAt > 0 && Date.now() - this.cacheAt > 86400000,
+          (el) => el.child(this.chip(t, "清单已旧", t.blocked ?? t.dim)))
         .when(flagged.length > 0, (el) => el.child(this.chip(t, `待清理 ${flagged.length}`, t.blocked ?? t.dim)))
         .when(this.error, (el) => el.child(this.chip(t, "stale", t.blocked ?? t.dim))))
       .child(h_flex().mx(8).mt(8).mb(2).px(8).h(28).gap(6).items_center().rounded(8)

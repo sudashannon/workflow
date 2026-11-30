@@ -139,13 +139,14 @@ Copy the three mod folders and `layouts/main-work.json` into your herdr-app home
 | `s` | Cycle the sort: 最近 → 体积 → 名称 → 状态 |
 | `z` | Cycle density: auto (其他/无效 compact) → all compact → all cards |
 | `d` | Re-read the disk status of the selection |
-| `r` | Refresh the inventory |
+| `r` | Re-read the inventory cache (also every 60 s) |
+| `R` | Rebuild the inventory cache (`worktree-status.sh --json --refresh`, ~4 min) |
 | `esc` / `h` (document view) | Back to the list |
 | Click a member row / `打开 work 目录` | Open a `files-md` tab rooted at that checkout / work root |
 
 The filter matches `name`, `branch`, `state` and `kind` first; only when nothing matches does it search `goal` / `current` / `next` and label the result `· 内容匹配`. `esc` clears the text, then the `!` / `i` mode.
 
-Each card shows a status dot, the name, a `↺` reclaimable-size pill, a state pill, an `open` marker when a pane's cwd is already inside that root, the non-default facts (`branch` unless `main`, age, worktree count above one), the dirty count, and one line of `goal` (or `current`). Invalid roots collapse to one dim row; the detail block adds per-member dirty counts and a `notes` / `sessions` pair that opens them.
+The header shows how old the inventory cache is (`清单 3m`) and turns it into a red `清单已旧` chip after a day; `R` rebuilds it while the current rows stay on screen. Each card shows a status dot, the name, a `↺` reclaimable-size pill, a state pill, an `open` marker when a pane's cwd is already inside that root, the non-default facts (`branch` unless `main`, age, worktree count above one), the dirty count, and one line of `goal` (or `current`). Invalid roots collapse to one dim row; the detail block adds per-member dirty counts and a `notes` / `sessions` pair that opens them.
 
 ## How it works
 

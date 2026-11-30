@@ -24,6 +24,10 @@ Works panel UI, reworked in the card language of the concept mock.
 
 ### Added
 
+- The header reports the inventory cache's age (`清单 3m`) and flags it red as
+  `清单已旧` past a day, because nothing rebuilds that cache on its own; `R`
+  rebuilds it (`worktree-status.sh --json --refresh`) while the current rows stay
+  visible. A cold scan takes ~4 minutes across every member checkout.
 - `!` (cleanup only) and `i` (invalid only) filter modes, cleared with `esc`.
 - `s` cycles the sort: recent → reclaimable size → name → state.
 - `z` cycles density: auto (其他/无效 compact) → all compact → all cards; invalid
