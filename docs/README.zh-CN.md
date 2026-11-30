@@ -68,7 +68,7 @@ graph TD
 | 成员表 | `work.json` 的 members |
 | `SESSION.md` 渲染 | 根的 L0 索引，按 Markdown 读 |
 
-细节都在 `install/skills/worktree-session/`（`SKILL.md`、`references/`、`scripts/`、`templates/`），也就是面板实际调用的那套脚本。
+细节都在 [`install/skills/worktree-session/`](../install/skills/worktree-session/README.md)（`SKILL.md` 给 agent、`references/` 是各命令的规则、`scripts/` 是面板实际调用的脚本、`templates/` 是 `SESSION.md` / `work.json` 的精确形状）。
 
 ## 安装
 

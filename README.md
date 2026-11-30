@@ -81,7 +81,7 @@ graph TD
 | Member table | `work.json` members (name, branch, dirty) |
 | `SESSION.md` rendering | The root's L0 index, read as Markdown |
 
-The skill's details live in `install/skills/worktree-session/{SKILL.md,references/,scripts/,templates/}` — including the script the panel shells out to.
+The skill's details live in [`install/skills/worktree-session/`](install/skills/worktree-session/README.md) — `SKILL.md` for agents, `references/` for each command's rules, `scripts/` for the tools the panel shells out to, `templates/` for the exact `SESSION.md` / `work.json` shapes.
 
 ## Requirements
 
