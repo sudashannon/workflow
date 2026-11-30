@@ -3,6 +3,26 @@
 All notable changes to this layout are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions match git tags.
 
+## v0.1.1 — 2026-11-30
+
+Docs only; no code changes.
+
+### Changed
+
+- README rewritten in the shape people expect from a popular project: badges, hero,
+  feature list, quick start, usage table, data-flow diagram, repo layout,
+  configuration, troubleshooting, uninstall, limitations, contributing, credits.
+- New section **The workflow behind it**: root anatomy (`SESSION.md`, private log,
+  `notes/`, `scripts/`, `.agent-tmp`, `work.json`, `repos/*` worktrees), the
+  `/work-start → /work-continue → /work-review → /work-end` lifecycle, the approval
+  and disk-budget rules, and how each panel element maps to the workflow.
+- Added `install/skills/worktree-session/README.md` (human-facing skill guide) and
+  linked it from both READMEs; `docs/README.zh-CN.md` mirrors the English README.
+- Visuals: `docs/hero.png` (concept), `docs/panel-dark.png` (dark-theme concept),
+  `docs/lifecycle.png` (lifecycle banner); `preview.png` retaken at a wider panel
+  width and padded on a neutral background. Concept art is labelled as such — the
+  screenshot stays authoritative.
+
 ## v0.1.0 — 2026-11-28
 
 First public version. A Herdr layout that puts a **Works** panel in the right
