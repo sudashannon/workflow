@@ -34,6 +34,11 @@ Works panel UI, reworked in the card language of the concept mock.
 
 ### Fixed
 
+- The document view read `SESSION.md` with `herdr.exec`'s 30 s default and through a
+  login shell, so a cold WSL start surfaced as `wsl.exe took longer than 30 s`. It now
+  reads with `cat` directly, waits 120 s like the inventory, and treats a non-zero exit
+  or NUL bytes (WSL prints UTF-16 service errors, which used to render as mojibake) as
+  an error with a retry hint.
 - Card meta no longer prints defaults (`branch=main`, `1 wt`, `0d`, a state equal
   to its kind); the detail head no longer repeats `invalid` twice or prints `-`.
 - The selected card, the reclaimable-size pill and the goal bar now agree on which

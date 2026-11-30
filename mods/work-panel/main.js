@@ -232,10 +232,18 @@ export default class WorkPanel extends View {
     if (cx) {
       cx.spawn(async (c) => {
         try {
-          const r = await exec("wsl.exe", ["-d", WSL, "-e", "bash", "-lc", `cat ${JSON.stringify(row.root + "/SESSION.md")}`]);
-          this.doc = { name: row.name, loading: false, md: r.stdout || "", error: null };
+          // A cold WSL start can pass the 30 s default; the doc is small, so wait like the list does.
+          // `cat` directly: no login shell, and the exit code tells a WSL failure from an empty file.
+          const r = await exec("wsl.exe", ["-d", WSL, "-e", "cat", `${row.root}/SESSION.md`], { timeout: 120000 });
+          const out = r.stdout || "";
+          if (r.code !== 0 || out.includes("\u0000")) {
+            throw new Error(String(r.stderr || out || `wsl cat exit ${r.code}`).slice(0, 200));
+          }
+          this.doc = { name: row.name, loading: false, md: out, error: null };
         } catch (error) {
-          this.doc = { name: row.name, loading: false, md: "", error: String(error?.message || error) };
+          const msg = String(error?.message || error);
+          this.doc = { name: row.name, loading: false, md: "",
+            error: /took longer|timed? ?out/i.test(msg) ? "WSL 响应超时（2 分钟）· 按 enter 重试" : msg };
         }
         c.notify();
       });
