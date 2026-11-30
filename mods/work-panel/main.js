@@ -1,6 +1,6 @@
 // Work panel: ~/develop work roots as a herdr-app panel.
 // Data: worktree-session cache (worktree-status.sh --json) + health reports, read via wsl.exe.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState, TextView } from "gpui-base";
 import { exec, theme, panes, run } from "herdr";
 
@@ -30,6 +30,19 @@ function section(text, name) {
   return m ? m.split("@@")[0].trim() : "";
 }
 
+// Theme colors are #rrggbb; a trailing alpha byte is the only way to tint one.
+const HEX6 = /^#[0-9a-fA-F]{6}$/;
+function tint(color, alpha = "1f") {
+  const value = String(color || "");
+  return HEX6.test(value) ? `${value}${alpha}` : value || "transparent";
+}
+
+// What each work state means, in the theme's own status colors.
+const STATE_COLOR = { active: "working", delivered: "done", paused: "idle", invalid: "blocked", "-": "dim" };
+function stateColor(t, state) {
+  return t[STATE_COLOR[String(state || "-")]] || t.dim || "#888888";
+}
+
 export default class WorkPanel extends View {
   init(_props, cx) {
     this._cx = cx;
@@ -46,7 +59,7 @@ export default class WorkPanel extends View {
     this.doc = null;
     this.disk = new Map();
     this.diskSeq = 0;
-    this.input = InputState.new({ placeholder: "filter works" });
+    this.input = InputState.new({ placeholder: "过滤 works：名称 / 分支 / 状态 / 目标" });
     this.input.on("focus", () => { this.typing = true; });
     this.input.on("blur", () => { this.typing = false; });
     this.input.on("change", (_e, cx) => {
@@ -208,11 +221,46 @@ export default class WorkPanel extends View {
     return null;
   }
 
-  row(w, i, t, flag) {
-    const meta = [String(w.state || "-"), `${w.idleDays ?? 0}d`, `${w.dirty ?? 0}*`, `${w.worktrees ?? 0}w`].join(" · ");
+  // ---- atoms -------------------------------------------------------------
+
+  dot(t, state, size = 8) {
+    return div().flex_none().w(size).h(size).rounded_full().bg(stateColor(t, state));
+  }
+
+  chip(t, text, color, filled = true) {
+    return h_flex().flex_none().px(6).py(1).rounded_full()
+      .when(filled, (el) => el.bg(tint(color, "24")).border_1().border_color(tint(color, "55")))
+      .child(div().text_size(9.5).font_weight(600).text_color(color).child(String(text)));
+  }
+
+  kbd(t, text) {
+    return div().flex_none().px(5).py(1).rounded(5).border_1().border_color(t.border)
+      .bg(tint(t.raised ?? t.surface, "cc"))
+      .child(div().text_size(9.5).text_color(t.muted).child(text));
+  }
+
+  group(t, label, color, count) {
+    return h_flex().w_full().px(6).pt(8).pb(2).gap(6).items_center()
+      .child(div().text_size(9.5).font_weight(600).text_color(color).child(label))
+      .when(count != null, (el) => el.child(this.chip(t, count, color, false)))
+      .child(div().flex_1().h(1).bg(tint(t.border, "99")));
+  }
+
+  // ---- list --------------------------------------------------------------
+
+  card(w, i, t, flag) {
     const on = i === this.sel;
-    return h_flex().id(`w-${i}`).w_full().px(8).py(2).gap(6).items_center().rounded(4)
-      .when(on, (el) => el.bg(t.selected))
+    const sc = stateColor(t, w.state);
+    const dirty = Number(w.dirty || 0);
+    const meta = [w.kind, w.branch, `${w.idleDays ?? 0}d`, `${w.worktrees ?? 0} wt`]
+      .filter(Boolean).join(" · ");
+    return v_flex().id(`w-${i}`).w_full().px(10).py(8).gap(4).rounded(10)
+      .border_1().border_color(on ? t.accent : tint(t.border, "cc"))
+      .bg(on ? tint(t.selected ?? t.accent, "33") : tint(t.raised ?? t.surface, "cc"))
+      .when(on, (el) => el.shadow_sm())
+      .when(!on, (el) => el.hover((h) => h.bg(tint(t.hover ?? t.selected ?? t.accent, "22"))
+        .border_color(tint(t.accent, "88"))))
+      .cursor_pointer()
       .on_click((e, cx) => {
         this.sel = i;
         this.h.focus();
@@ -229,117 +277,180 @@ export default class WorkPanel extends View {
         }
         cx.notify();
       })
-      .child(div().flex_none().child(String(w.name || "?")))
-      .child(div().flex_none().text_size(11).text_color(on ? t.foreground : t.dim).child(meta))
-      .child(div().flex_1().text_size(11).text_color(t.muted).truncate().child(String(w.goal || "")))
-      .when(Boolean(flag), (el) => el.child(div().flex_none().text_size(10).text_color(t.blocked ?? t.dim).child(flag)));
+      // title: dot + name + size
+      .child(h_flex().w_full().gap(8).items_center()
+        .child(this.dot(t, w.state))
+        .child(div().flex_1().truncate().text_size(12.5).font_weight(600)
+          .text_color(t.foreground).child(String(w.name || "?")))
+        .when(Boolean(flag), (el) => el.child(this.chip(t, flag, t.blocked ?? sc))))
+      // meta: state + kind/branch + counters
+      .child(h_flex().w_full().pl(16).gap(6).items_center()
+        .child(this.chip(t, w.state || "-", sc))
+        .child(div().flex_1().truncate().text_size(10).text_color(t.dim).child(meta))
+        .when(dirty > 0, (el) => el.child(this.chip(t, `${dirty} dirty`, t.working ?? t.muted, false))))
+      // goal or current, one line, with an accent bar like the concept
+      .when(Boolean(w.goal || w.current), (el) => el.child(h_flex().w_full().pl(16).gap(6).items_center()
+        .child(div().flex_none().w(2).h(11).rounded(1).bg(tint(on ? t.accent : sc, "cc")))
+        .child(div().flex_1().truncate().text_size(10.5)
+          .text_color(on ? t.muted : t.dim).child(String(w.goal || w.current)))));
   }
 
-  field(t, label, text) {
-    return v_flex().gap(2)
-      .child(div().text_size(10).text_color(t.dim).child(label))
-      .child(div().text_size(11.5).text_color(t.muted).child(String(text)));
+  skeleton(t) {
+    const bar = (w, h) => div().flex_none().h(h).w(w).rounded(h / 2).bg(tint(t.border, "77"));
+    return v_flex().w_full().gap(6).children([0, 1, 2].map((i) =>
+      v_flex().w_full().px(10).py(9).gap(6).rounded(10).border_1().border_color(tint(t.border, "88"))
+        .bg(tint(t.raised ?? t.surface, "88"))
+        .child(h_flex().gap(8).items_center()
+          .child(div().flex_none().w(8).h(8).rounded_full().bg(tint(t.border, "aa")))
+          .child(bar("46%", 9)))
+        .child(h_flex().pl(16).gap(6).items_center().child(bar("28%", 7)).child(bar("22%", 7)))
+        .child(h_flex().pl(16).gap(6).items_center()
+          .child(div().flex_none().w(2).h(11).rounded(1).bg(tint(t.accent, "66")))
+          .child(bar(i === 2 ? "52%" : "74%", 7)))));
   }
 
-  detail(t) {
-    const w = this.current();
-    if (!w) return v_flex().p(10).child(div().text_color(t.dim).child("no work selected"));
-    const members = (w.members || []).slice(0, 10).map((m) =>
-      h_flex().id(`m-${m.name}`).gap(6).items_center().text_size(11).rounded(4).cursor_pointer()
-        .hover((el) => el.bg(t.hover ?? t.selected))
-        .on_click(() => run("tab.new", { mod: "files-md", props: { folder: m.path }, name: `files: ${m.name}`.slice(0, 28), focus: true }))
-        .child(div().text_color(t.muted).child(String(m.name || "?")))
-        .child(div().text_color(t.dim).child(String(m.branch || "").slice(0, 26)))
-        .child(div().flex_1())
-        .child(div().text_color((m.dirty ?? 0) > 0 ? (t.blocked ?? t.dim) : t.dim).child(`${m.dirty ?? 0}*`)));
-    const head = div().text_size(11).text_color(t.dim)
-      .child([w.kind, w.state, w.branch, `${w.idleDays ?? 0}d`, `${w.dirty ?? 0} dirty`, `${w.worktrees ?? 0} wt`]
-        .filter(Boolean).join(" · "));
-    const parts = [
-      div().font_semibold().truncate().child(String(w.name || "")),
-      head,
-      w.root ? h_flex().id("open-root").gap(6).items_center().text_size(11).rounded(4).cursor_pointer()
-        .hover((el) => el.bg(t.hover ?? t.selected))
-        .on_click(() => run("tab.new", { mod: "files-md", props: { folder: w.root }, name: `files: ${w.name}`.slice(0, 28), focus: true }))
-        .child(div().text_color(t.muted).child("打开 work 目录")) : null,
-      this.diskView(t, w),
-      w.goal ? this.field(t, "目标", w.goal) : null,
-      w.current ? this.field(t, "当前", w.current) : null,
-      w.next ? this.field(t, "下一步", w.next) : null,
-      (w.members || []).length > 0
-        ? v_flex().gap(2).child(div().text_size(10).text_color(t.dim).child("成员")).children(members)
-        : null,
-      div().flex_1(),
-    ].filter(Boolean);
-    return v_flex().id("detail").gap(6).p(10).min_h(0).children(parts);
+  // ---- detail ------------------------------------------------------------
+
+  field(t, label, text, color) {
+    return v_flex().w_full().gap(2)
+      .child(div().text_size(9.5).font_weight(600).text_color(t.muted).child(label))
+      .child(div().text_size(11.5).text_color(color ?? t.foreground).child(String(text)));
+  }
+
+  link(t, id, label, hint, onClick) {
+    return h_flex().id(id).w_full().px(6).py(4).gap(8).items_center().rounded(6)
+      .cursor_pointer().border_1().border_color(tint(t.border, "00"))
+      .hover((el) => el.bg(tint(t.hover ?? t.selected ?? t.accent, "22")).border_color(tint(t.border, "aa")))
+      .on_click(onClick)
+      .child(div().flex_1().truncate().text_size(11).text_color(t.muted).child(label))
+      .when(Boolean(hint), (el) => el.child(div().flex_none().text_size(9.5).text_color(t.dim).child(hint)));
   }
 
   diskView(t, w) {
     const d = w?.root ? this.disk.get(w.root) : null;
-    if (!d) return v_flex().gap(2)
-      .child(div().text_size(10).text_color(t.dim).child("磁盘"))
-      .child(div().text_size(11).text_color(t.muted).child("选中后自动读取…"));
-    if (d.loading) return v_flex().gap(2)
-      .child(div().text_size(10).text_color(t.dim).child("磁盘"))
-      .child(div().text_size(11).text_color(t.muted).child("reading status…"));
+    if (!d) {
+      return v_flex().w_full().gap(3)
+        .child(div().text_size(9).font_weight(600).text_color(t.dim).child("磁盘"))
+        .child(div().text_size(11).text_color(t.muted).child("选中后自动读取…"));
+    }
+    if (d.loading) {
+      return v_flex().w_full().gap(3)
+        .child(div().text_size(9).font_weight(600).text_color(t.dim).child("磁盘"))
+        .child(h_flex().gap(6).items_center()
+          .child(this.dot(t, "active", 6))
+          .child(div().text_size(11).text_color(t.muted).child("reading status…")));
+    }
     const line1 = [d.size ? `.agent-tmp ${d.size}` : "", d.total ? `合计 ${d.total}` : ""].filter(Boolean).join(" · ");
     const bad = /NEEDS CLEANUP/i.test(d.verdict || "") || (d.owned ? Number(d.owned) > 0 : false);
-    return v_flex().gap(2)
-      .child(div().text_size(10).text_color(t.dim).child("磁盘"))
-      .child(div().text_size(11).text_color(t.muted).child(line1 || "—"))
-      .child(div().text_size(11).text_color(bad ? (t.blocked ?? t.muted) : t.dim)
-        .child([d.verdict || "", d.stale ? `${d.stale} stale` : "", d.owned ? `${d.owned} root-owned` : ""].filter(Boolean).join(" · ")));
+    const detail = [d.stale ? `${d.stale} stale` : "", d.owned ? `${d.owned} root-owned` : ""]
+      .filter(Boolean).join(" · ");
+    return v_flex().w_full().gap(3)
+      .child(div().text_size(9).font_weight(600).text_color(t.dim).child("磁盘"))
+      .child(h_flex().gap(6).items_center()
+        .child(this.chip(t, bad ? "NEEDS CLEANUP" : "ok", bad ? (t.blocked ?? t.dim) : (t.done ?? t.muted)))
+        .child(div().text_size(11).text_color(t.muted).child(line1 || "—")))
+      .when(Boolean(detail), (el) => el.child(div().text_size(10).text_color(bad ? (t.blocked ?? t.muted) : t.dim).child(detail)));
   }
 
-  bar(t, text) {
-    return h_flex().px(10).py(4).flex_none().gap(10).items_center().border_t(1).border_color(t.border)
-      .text_size(10).text_color(t.dim).child(text);
+  detail(t) {
+    const w = this.current();
+    if (!w) return v_flex().p(12).child(div().text_size(11).text_color(t.dim).child("no work selected"));
+    const members = (w.members || []).slice(0, 10).map((m) =>
+      this.link(t, `m-${m.name}`, String(m.name || "?"), String(m.branch || "").slice(0, 22),
+        () => run("tab.new", { mod: "files-md", props: { folder: m.path }, name: `files: ${m.name}`.slice(0, 28), focus: true })));
+    const head = [w.kind, w.state, w.branch, `${w.idleDays ?? 0}d`, `${w.dirty ?? 0}*`, `${w.worktrees ?? 0} wt`]
+      .filter(Boolean).join(" · ");
+    const parts = [
+      h_flex().w_full().gap(8).items_center()
+        .child(this.dot(t, w.state, 9))
+        .child(div().flex_1().truncate().text_size(13).font_weight(600).text_color(t.foreground).child(String(w.name || "")))
+        .child(this.chip(t, w.state || "-", stateColor(t, w.state))),
+      div().text_size(10).text_color(t.dim).child(head),
+      w.root ? this.link(t, "open-root", "打开 work 目录", "files-md",
+        () => run("tab.new", { mod: "files-md", props: { folder: w.root }, name: `files: ${w.name}`.slice(0, 28), focus: true })) : null,
+      div().h(1).w_full().bg(tint(t.border, "99")),
+      this.diskView(t, w),
+      w.goal ? this.field(t, "目标", w.goal) : null,
+      w.current ? this.field(t, "当前", w.current, t.foreground) : null,
+      w.next ? this.field(t, "下一步", w.next) : null,
+      (w.members || []).length > 0
+        ? v_flex().w_full().gap(1)
+          .child(div().text_size(9).font_weight(600).text_color(t.dim).child(`成员 · ${(w.members || []).length}`))
+          .children(members)
+        : null,
+      div().flex_1(),
+    ].filter(Boolean);
+    return v_flex().id("detail").w_full().gap(8).p(12).min_h(0)
+      .rounded(12).border_1().border_color(tint(t.border, "cc")).bg(tint(t.surface ?? t.raised, "b3"))
+      .children(parts);
+  }
+
+  // ---- chrome ------------------------------------------------------------
+
+  footer(t) {
+    return h_flex().px(10).py(6).flex_none().gap(5).items_center()
+      .border_t(1).border_color(tint(t.border, "cc")).bg(tint(t.raised ?? t.surface, "66"))
+      .child(this.kbd(t, "j/k"))
+      .child(this.kbd(t, "enter"))
+      .child(this.kbd(t, "/"))
+      .child(div().flex_1())
+      .when(Boolean(this.sweep), (el) => el.child(div().flex_none().text_size(9.5).text_color(t.dim).child(`可回收 ${this.sweep}`)))
+      .when(this.hardlink === "!!", (el) => el.child(div().flex_none().text_size(9.5).text_color(t.blocked ?? t.dim).child("· 硬链 !!")));
+  }
+
+  docView(t) {
+    const d = this.doc;
+    return v_flex().size_full().min_h(0).track_focus(this.h).on_key_down((e, cx) => this.onKey(e, cx))
+      .child(h_flex().px(10).py(6).gap(6).items_center().border_b(1).border_color(tint(t.border, "cc"))
+        .child(this.kbd(t, "esc"))
+        .child(div().text_size(12).font_weight(600).text_color(t.foreground).child(String(d.name || "")))
+        .child(this.chip(t, d.loading ? "loading" : "SESSION.md", t.accent, false))
+        .child(div().flex_1()))
+      .child(v_flex().flex_1().min_h(0).p(12)
+        .child(v_flex().flex_1().min_h(0).p(12).rounded(12).border_1().border_color(tint(t.border, "cc"))
+          .bg(tint(t.surface ?? t.raised, "99"))
+          .when(d.error, (el) => el.child(div().text_size(11).text_color(t.blocked ?? t.muted).child(d.error)))
+          .when(!d.error, (el) => el.child(TextView.markdown(`workdoc-${d.name}`, d.md || (d.loading ? "" : "(empty)"))
+            .scrollable(true).selectable(true)))))
+      .child(this.footer(t));
   }
 
   render() {
     const t = theme();
+    if (this.doc) return this.docView(t);
     const list = this.visible();
     const entries = list.map((w, i) => ({ w, i, flag: this.flag(w) }));
     const flagged = entries.filter((e) => e.flag);
     const rest = entries.filter((e) => !e.flag);
-    const health = [this.sweep ? `可回收 ${this.sweep}` : "", this.hardlink ? `硬链接 ${this.hardlink}` : ""].filter(Boolean).join(" · ");
     const status = this.error
       ? `error: ${this.error}`
-      : `${list.length}/${this.rows.length} works · ${this.updatedAt ? new Date(this.updatedAt).toLocaleTimeString() : "…"}${this.loading ? " · refreshing" : ""}${this.bodySearch ? " · 内容匹配" : ""}`;
-    if (this.doc) {
-      const d = this.doc;
-      return v_flex().size_full().min_h(0).track_focus(this.h).on_key_down((e, cx) => this.onKey(e, cx))
-        .child(h_flex().px(10).py(5).gap(8).items_center().border_b(1).border_color(t.border).text_size(11).text_color(t.muted)
-          .child(div().font_semibold().child(String(d.name || "")))
-          .child(div().text_color(t.dim).child(d.loading ? "loading md…" : "SESSION.md"))
-          .child(div().flex_1())
-          .child(div().text_color(t.dim).child("esc/h 返回 · o 在 tab 中打开")))
-        .child(div().flex_1().min_h(0).p(10)
-          .child(d.error
-            ? div().text_color(t.blocked ?? t.muted).child(d.error)
-            : TextView.markdown(`workdoc-${d.name}`, d.md || (d.loading ? "" : "(empty)"))
-                .scrollable(true).selectable(true)))
-        .child(this.bar(t, "esc/h 返回 · o 在 tab 中打开 · 点击列表行切换"));
-    }
+      : `${list.length}/${this.rows.length}${this.loading ? " · refreshing" : ""}${this.bodySearch ? " · 内容匹配" : ""}`;
     return v_flex().size_full().min_h(0).track_focus(this.h).on_key_down((e, cx) => this.onKey(e, cx))
-      .child(h_flex().px(10).py(5).gap(8).items_center().border_b(1).border_color(t.border).text_size(11).text_color(t.muted)
-        .child(div().font_semibold().child("Works"))
-        .child(div().text_color(t.dim).child(status))
-        .when(flagged.length > 0, (el) => el.child(div().text_color(t.blocked ?? t.dim).child(`待清理 ${flagged.length}`)))
-        .child(div().flex_1())
-        .when(Boolean(health), (el) => el.child(div().text_color(t.dim).child(health))))
-      .child(div().px(10).py(4).border_b(1).border_color(t.border)
-        .child(div().h(24).px(8).flex().items_center().rounded(6).border_1().border_color(t.border)
-          .cursor_text()
-          .child(Input.new(this.input).h_full().text_size(11.5))))
-      .child(v_flex().flex_1().min_h(0)
-        .child(v_flex().flex_1().min_h(0).py(4).overflow_y_scrollbar()
-          .when(flagged.length > 0, (el) => el.child(div().px(8).py(2).text_size(10).text_color(t.blocked ?? t.dim).child(`待清理 · ${flagged.length}`)))
-          .children(flagged.map((e) => this.row(e.w, e.i, t, e.flag)))
-          .when(flagged.length > 0 && rest.length > 0, (el) => el.child(div().px(8).py(2).text_size(10).text_color(t.dim).child(`其他 · ${rest.length}`)))
-          .children(rest.map((e) => this.row(e.w, e.i, t, null))))
-        .child(div().h(1).flex_none().bg(t.border))
-        .child(v_flex().h(400).flex_none().min_h(0).overflow_y_scrollbar().children([this.detail(t)])))
-      .child(this.bar(t, "j/k 移动 · enter SESSION(md) · 点成员/目录开文件树 · o tab · f 终端 · / 过滤 · d 磁盘 · r 刷新"));
+      .bg(tint(t.canvas ?? t.background, "ff"))
+      // header
+      .child(h_flex().px(12).py(8).gap(8).items_center().border_b(1).border_color(tint(t.border, "cc"))
+        .child(div().text_size(13).font_weight(600).text_color(t.foreground).child("Works"))
+        .child(div().flex_1().truncate().text_size(10).text_color(t.dim).child(status))
+        .when(flagged.length > 0, (el) => el.child(this.chip(t, `待清理 ${flagged.length}`, t.blocked ?? t.dim)))
+        .when(this.error, (el) => el.child(this.chip(t, "stale", t.blocked ?? t.dim))))
+      // search
+      .child(h_flex().mx(8).mt(8).mb(2).px(8).h(28).gap(6).items_center().rounded(8)
+        .bg(tint(t.input ?? t.raised, "cc")).border_1().border_color(tint(t.border, "cc"))
+        .child(svg("mods/work-panel/search.svg").size(12).flex_none().text_color(t.dim))
+        .child(Input.new(this.input).h_full().text_size(11.5)))
+      // list + detail
+      .child(v_flex().flex_1().min_h(0).gap(0)
+        .child(v_flex().flex_1().min_h(0).px(8).py(2).gap(6).overflow_y_scrollbar()
+          .when(entries.length === 0 && this.loading, (el) => el.child(this.skeleton(t)))
+          .when(entries.length === 0 && !this.loading, (el) => el.child(v_flex().p(14).gap(4)
+            .child(div().text_size(11).text_color(t.muted).child(this.error ? "读取失败，按 r 重试" : "没有匹配的 work")))
+          )
+          .when(flagged.length > 0, (el) => el.child(this.group(t, "待清理", t.blocked ?? t.dim, flagged.length)))
+          .children(flagged.map((e) => this.card(e.w, e.i, t, e.flag)))
+          .when(rest.length > 0, (el) => el.child(this.group(t, flagged.length > 0 ? "其他" : "全部 works", t.dim, rest.length)))
+          .children(rest.map((e) => this.card(e.w, e.i, t, null))))
+        .child(div().h(1).flex_none().bg(tint(t.border, "cc")))
+        .child(v_flex().h(400).flex_none().min_h(0).px(8).py(8).overflow_y_scrollbar().children([this.detail(t)])))
+      .child(this.footer(t));
   }
 }

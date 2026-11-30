@@ -3,6 +3,24 @@
 All notable changes to this layout are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions match git tags.
 
+## Unreleased
+
+Works panel UI, reworked in the card language of the concept mock.
+
+### Changed
+
+- Rows became cards: status dot, name, size pill, state pill, meta line, and a
+  goal line behind an accent bar. The selected card carries the accent border and
+  a tinted fill; groups (待清理 / 其他) get a hairline label.
+- Filter field got a magnifier icon, a placeholder that names the searchable
+  fields, and the panel no longer renders an empty box while loading: three
+  skeleton cards stand in, and an empty result says so.
+- The header keeps only `Works`, the visible/total count and the cleanup pill.
+  Global health (reclaimable size, hard-link warning) moved to the footer, whose
+  right side is now the health line instead of `o f d r` hints.
+- The disk block shows one verdict pill (`NEEDS CLEANUP` / `ok`) instead of
+  repeating the verdict word in the line below it.
+- `preview.png` retaken at the same width; `mods/work-panel/search.svg` added.
 ## v0.1.1 — 2026-11-30
 
 Docs only; no code changes.
