@@ -21,6 +21,24 @@ Works panel UI, reworked in the card language of the concept mock.
 - The disk block shows one verdict pill (`NEEDS CLEANUP` / `ok`) instead of
   repeating the verdict word in the line below it.
 - `preview.png` retaken at the same width; `mods/work-panel/search.svg` added.
+
+### Added
+
+- `!` (cleanup only) and `i` (invalid only) filter modes, cleared with `esc`.
+- `s` cycles the sort: recent → reclaimable size → name → state.
+- `z` cycles density: auto (其他/无效 compact) → all compact → all cards; invalid
+  roots are always one dim 30px row.
+- `open` marker on a card whose root already hosts a pane's cwd.
+- Detail: per-member dirty counts, and a `notes` / `sessions` pair that opens
+  `notes/` or the newest session log.
+
+### Fixed
+
+- Card meta no longer prints defaults (`branch=main`, `1 wt`, `0d`, a state equal
+  to its kind); the detail head no longer repeats `invalid` twice or prints `-`.
+- The selected card, the reclaimable-size pill and the goal bar now agree on which
+  state color they use.
+
 ## v0.1.1 — 2026-11-30
 
 Docs only; no code changes.

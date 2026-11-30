@@ -22,7 +22,7 @@ Herdr 有 spaces/tabs/panes，但没有"我有哪些 work、哪个该清理、�
 - **待清理分组**：有可回收 scratch 的 work 排在最上面并标出大小；选中项显示实时磁盘判定（`.agent-tmp`、合计、`NEEDS CLEANUP`、stale / root-owned 计数）。
 - **面板内渲染 `SESSION.md`**：标题、列表、表格、链接、行内代码，不再跳 tab、不进 pager。
 - **需要时跳出去**：双击行开终端（该 work 根）；点成员/目录用 Files 打开对应 checkout；`o` 用 `glow` 在 tab 里打开。
-- 键盘优先：`j/k`、`g/G`、`enter`、`o`、`f`、`/`、`d`、`r`、`esc`；过滤框输入时不会误触快捷键。
+- 键盘优先：`j/k`、`g/G`、`enter`、`o`、`f`、`/`、`d`、`r`、`!`、`i`、`s`、`z`、`esc`；过滤框输入时不会误触快捷键。
 - 只读：不做任何 git 写、不执行 `gc --apply`、不删文件。
 
 
@@ -106,12 +106,18 @@ herdr-app
 | `o` | 在 tab 里用 `glow -p` 打开同一份文档 |
 | `f` | 跳到 cwd 属于该 work 的终端 |
 | `/` | 聚焦过滤框（输入时无快捷键；`esc` 退出） |
+| `!` | 只看待清理（再按取消） |
+| `i` | 只看无效根（再按取消） |
+| `s` | 切换排序：最近 → 体积 → 名称 → 状态 |
+| `z` | 切换密度：自动（其他/无效紧凑）→ 全部紧凑 → 全部卡片 |
 | `d` | 重新读取该 work 的磁盘状态 |
 | `r` | 刷新清单 |
 | `esc` / `h` | 从文档视图返回列表 |
 | 点成员行 / `打开 work 目录` | 新 tab 用 Files 打开该 checkout |
 
-过滤先匹配 `name / branch / state / kind`；都没命中才搜索 `goal / current / next`，并在标题标 `· 内容匹配`。
+过滤先匹配 `name / branch / state / kind`；都没命中才搜索 `goal / current / next`，并在标题标 `· 内容匹配`。`esc` 依次清文字、清 `!`/`i` 模式。
+
+每张卡：状态点、名称、`↺` 可回收体积、状态 pill、`open`（该根已开在某个 pane）、只显示非默认值（分支非 main、天数、>1 的 worktree 数）、dirty 数，以及一行目标（或当前）。无效根压成单行暗色行；详情里补成员各自 dirty 数与 `notes` / `sessions` 入口。
 
 ## 目录结构
 

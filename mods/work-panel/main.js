@@ -43,6 +43,21 @@ function stateColor(t, state) {
   return t[STATE_COLOR[String(state || "-")]] || t.dim || "#888888";
 }
 
+const STATE_ORDER = { active: 0, paused: 1, delivered: 2, invalid: 3, "-": 4 };
+const SORTS = ["状态", "最近", "体积", "名称"];
+
+function mb(text) {
+  const m = /([\d.]+)\s*([KMGT])/i.exec(String(text || ""));
+  if (!m) return 0;
+  const v = parseFloat(m[1]);
+  return v * ({ K: 1 / 1024, M: 1, G: 1024, T: 1024 * 1024 }[m[2].toUpperCase()] || 0);
+}
+
+function age(ts) {
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
+}
+
 export default class WorkPanel extends View {
   init(_props, cx) {
     this._cx = cx;
@@ -50,6 +65,9 @@ export default class WorkPanel extends View {
     this.rows = [];
     this.sel = 0;
     this.filter = "";
+    this.mode = null;      // null | "cleanup" | "invalid"
+    this.sort = 1;         // index into SORTS; 1 = 最近
+    this.compact = null;   // null = 其他/无效紧凑；true = 全部紧凑；false = 全部卡片
     this.loading = true;
     this.error = null;
     this.updatedAt = 0;
@@ -101,17 +119,36 @@ export default class WorkPanel extends View {
     });
   }
 
+  // ---- filtering, sorting -------------------------------------------------
+
+  isInvalid(w) {
+    return String(w.state) === "invalid" || String(w.kind) === "invalid";
+  }
+
   visible() {
+    let rows = this.rows;
+    if (this.mode === "cleanup") rows = rows.filter((w) => this.flag(w));
+    else if (this.mode === "invalid") rows = rows.filter((w) => this.isInvalid(w));
     const q = this.filter.trim().toLowerCase();
     this.bodySearch = false;
-    if (!q) return this.rows;
-    const inLabel = (w) => [w.name, w.branch, w.state, w.kind]
-      .filter(Boolean).join(" ").toLowerCase().includes(q);
-    const labelled = this.rows.filter(inLabel);
-    if (labelled.length) return labelled;
-    this.bodySearch = true;
-    return this.rows.filter((w) =>
-      [w.goal, w.current, w.next].filter(Boolean).join(" ").toLowerCase().includes(q));
+    if (q) {
+      const inLabel = (w) => [w.name, w.branch, w.state, w.kind]
+        .filter(Boolean).join(" ").toLowerCase().includes(q);
+      const labelled = rows.filter(inLabel);
+      if (labelled.length) rows = labelled;
+      else {
+        this.bodySearch = true;
+        rows = rows.filter((w) =>
+          [w.goal, w.current, w.next].filter(Boolean).join(" ").toLowerCase().includes(q));
+      }
+    }
+    const cmp = [
+      (a, b) => (STATE_ORDER[a.state] ?? 9) - (STATE_ORDER[b.state] ?? 9) || String(a.name).localeCompare(String(b.name)),
+      (a, b) => (a.idleDays ?? 9999) - (b.idleDays ?? 9999) || String(a.name).localeCompare(String(b.name)),
+      (a, b) => mb(this.flag(b)) - mb(this.flag(a)) || String(a.name).localeCompare(String(b.name)),
+      (a, b) => String(a.name).localeCompare(String(b.name)),
+    ][this.sort];
+    return rows.slice().sort(cmp);
   }
 
   clamp() {
@@ -169,7 +206,17 @@ export default class WorkPanel extends View {
     else if (k === "f") this.focusTerminal();
     else if (k === "/") { this.input.focus(); }
     else if (k === "d") this.loadDisk(cx, true);
-    else if (k === "escape" || k === "h") { if (this.doc) { this.doc = null; cx.notify(); } return void cx.stop_propagation(); }
+    else if (k === "s") { this.sort = (this.sort + 1) % SORTS.length; this.sel = 0; }
+    else if (k === "z") { this.compact = this.compact === null ? true : this.compact === true ? false : null; }
+    else if (k === "!") { this.mode = this.mode === "cleanup" ? null : "cleanup"; this.sel = 0; }
+    else if (k === "i") { this.mode = this.mode === "invalid" ? null : "invalid"; this.sel = 0; }
+    else if (k === "escape") {
+      if (this.doc) { this.doc = null; cx.notify(); }
+      else if (this.mode) { this.mode = null; this.sel = 0; }
+      else if (this.filter) { this.input.clear(); this.filter = ""; this.sel = 0; }
+      return void cx.stop_propagation();
+    }
+    else if (k === "h") { if (this.doc) { this.doc = null; cx.notify(); } return void cx.stop_propagation(); }
     else if (k === "o") this.openInTab();
     else return;
     cx.stop_propagation();
@@ -221,6 +268,19 @@ export default class WorkPanel extends View {
     return null;
   }
 
+  // pwd of every pane, so a card can say "this one is already open"
+  openRoots() {
+    try {
+      return (panes() || []).map((p) => p && p.cwd).filter((c) => typeof c === "string");
+    } catch (_e) {
+      return [];
+    }
+  }
+
+  isOpen(roots, root) {
+    return Boolean(root) && roots.some((c) => c === root || c.startsWith(root + "/"));
+  }
+
   // ---- atoms -------------------------------------------------------------
 
   dot(t, state, size = 8) {
@@ -231,6 +291,11 @@ export default class WorkPanel extends View {
     return h_flex().flex_none().px(6).py(1).rounded_full()
       .when(filled, (el) => el.bg(tint(color, "24")).border_1().border_color(tint(color, "55")))
       .child(div().text_size(9.5).font_weight(600).text_color(color).child(String(text)));
+  }
+
+  outline(t, text, color) {
+    return h_flex().flex_none().px(6).py(1).rounded_full().border_1().border_color(tint(color, "88"))
+      .child(div().text_size(9).text_color(color).child(String(text)));
   }
 
   kbd(t, text) {
@@ -246,14 +311,41 @@ export default class WorkPanel extends View {
       .child(div().flex_1().h(1).bg(tint(t.border, "99")));
   }
 
-  // ---- list --------------------------------------------------------------
+  // ---- list rows ---------------------------------------------------------
 
-  card(w, i, t, flag) {
+  metaOf(w) {
+    const parts = [];
+    if (w.kind && w.kind !== "work" && w.kind !== w.state) parts.push(w.kind);
+    if (w.branch && w.branch !== "main" && w.branch !== "-") parts.push(String(w.branch));
+    if (Number(w.idleDays) > 0) parts.push(`${w.idleDays}d`);
+    if (Number(w.worktrees) > 1) parts.push(`${w.worktrees} wt`);
+    return parts.join(" · ");
+  }
+
+  pick(w, i) {
+    return (e, cx) => {
+      this.sel = i;
+      this.h.focus();
+      this.loadDisk(cx);
+      if (e.click_count === 2) {
+        this._dbl = true;
+        run("tab.new", { folder: w.root, name: `sh: ${w.name}`.slice(0, 28), focus: true });
+      } else {
+        this._dbl = false;
+        cx.spawn(async (c) => {
+          await c.sleep(260);
+          if (!this._dbl) { this.openSession(); c.notify(); }
+        });
+      }
+      cx.notify();
+    };
+  }
+
+  card(w, i, t, flag, roots) {
     const on = i === this.sel;
     const sc = stateColor(t, w.state);
     const dirty = Number(w.dirty || 0);
-    const meta = [w.kind, w.branch, `${w.idleDays ?? 0}d`, `${w.worktrees ?? 0} wt`]
-      .filter(Boolean).join(" · ");
+    const meta = this.metaOf(w);
     return v_flex().id(`w-${i}`).w_full().px(10).py(8).gap(4).rounded(10)
       .border_1().border_color(on ? t.accent : tint(t.border, "cc"))
       .bg(on ? tint(t.selected ?? t.accent, "33") : tint(t.raised ?? t.surface, "cc"))
@@ -261,38 +353,42 @@ export default class WorkPanel extends View {
       .when(!on, (el) => el.hover((h) => h.bg(tint(t.hover ?? t.selected ?? t.accent, "22"))
         .border_color(tint(t.accent, "88"))))
       .cursor_pointer()
-      .on_click((e, cx) => {
-        this.sel = i;
-        this.h.focus();
-        this.loadDisk(cx);
-        if (e.click_count === 2) {
-          this._dbl = true;
-          run("tab.new", { folder: w.root, name: `sh: ${w.name}`.slice(0, 28), focus: true });
-        } else {
-          this._dbl = false;
-          cx.spawn(async (c) => {
-            await c.sleep(260);
-            if (!this._dbl) { this.openSession(); c.notify(); }
-          });
-        }
-        cx.notify();
-      })
+      .on_click(this.pick(w, i))
       // title: dot + name + size
       .child(h_flex().w_full().gap(8).items_center()
         .child(this.dot(t, w.state))
         .child(div().flex_1().truncate().text_size(12.5).font_weight(600)
           .text_color(t.foreground).child(String(w.name || "?")))
-        .when(Boolean(flag), (el) => el.child(this.chip(t, flag, t.blocked ?? sc))))
-      // meta: state + kind/branch + counters
+        .when(Boolean(flag), (el) => el.child(this.chip(t, `↺ ${flag}`, t.blocked ?? sc))))
+      // meta: state + open + non-default facts + dirty
       .child(h_flex().w_full().pl(16).gap(6).items_center()
         .child(this.chip(t, w.state || "-", sc))
-        .child(div().flex_1().truncate().text_size(10).text_color(t.dim).child(meta))
+        .when(this.isOpen(roots, w.root), (el) => el.child(this.outline(t, "open", t.accent)))
+        .when(Boolean(meta), (el) => el.child(div().flex_1().truncate().text_size(10).text_color(t.dim).child(meta)))
+        .when(!meta, (el) => el.child(div().flex_1()))
         .when(dirty > 0, (el) => el.child(this.chip(t, `${dirty} dirty`, t.working ?? t.muted, false))))
-      // goal or current, one line, with an accent bar like the concept
+      // goal or current, one line, behind an accent bar
       .when(Boolean(w.goal || w.current), (el) => el.child(h_flex().w_full().pl(16).gap(6).items_center()
         .child(div().flex_none().w(2).h(11).rounded(1).bg(tint(on ? t.accent : sc, "cc")))
         .child(div().flex_1().truncate().text_size(10.5)
           .text_color(on ? t.muted : t.dim).child(String(w.goal || w.current)))));
+  }
+
+  compactRow(w, i, t, flag, roots, dim) {
+    const on = i === this.sel;
+    const dirty = Number(w.dirty || 0);
+    return h_flex().id(`w-${i}`).w_full().px(10).py(5).gap(8).items_center().rounded(8)
+      .border_1().border_color(on ? t.accent : tint(t.border, "00"))
+      .bg(on ? tint(t.selected ?? t.accent, "33") : tint(t.raised ?? t.surface, "00"))
+      .when(dim, (el) => el.opacity(0.55))
+      .cursor_pointer()
+      .on_click(this.pick(w, i))
+      .when(!on, (el) => el.hover((h) => h.bg(tint(t.hover ?? t.selected ?? t.accent, "1f"))))
+      .child(this.dot(t, w.state, 6))
+      .child(div().flex_1().truncate().text_size(11.5).text_color(dim ? t.muted : t.foreground).child(String(w.name || "?")))
+      .when(this.isOpen(roots, w.root), (el) => el.child(this.outline(t, "open", t.accent)))
+      .when(dirty > 0, (el) => el.child(this.chip(t, `${dirty} dirty`, t.working ?? t.muted, false)))
+      .when(Boolean(flag), (el) => el.child(this.chip(t, `↺ ${flag}`, t.blocked ?? t.muted)));
   }
 
   skeleton(t) {
@@ -326,6 +422,31 @@ export default class WorkPanel extends View {
       .when(Boolean(hint), (el) => el.child(div().flex_none().text_size(9.5).text_color(t.dim).child(hint)));
   }
 
+  knowledge(t, w) {
+    const notes = (w.notes || []).length;
+    const sessions = (w.sessions || []).length;
+    if (!notes && !sessions) return null;
+    const openNotes = () => run("tab.new", {
+      mod: "files-md", props: { folder: `${w.root}/notes` },
+      name: `notes: ${w.name}`.slice(0, 28), focus: true,
+    });
+    const openSession = () => {
+      const last = (w.sessions || [])[(w.sessions || []).length - 1];
+      run("tab.new", {
+        folder: w.root, argv: ["glow", "-p", String(last)],
+        name: `SESSION ${w.name}`.slice(0, 30), focus: true,
+      });
+    };
+    return h_flex().w_full().gap(8).items_center().py(2)
+      .child(div().flex_none().text_size(9).font_weight(600).text_color(t.dim).child("知识"))
+      .when(notes > 0, (el) => el.child(h_flex().flex_none().px(6).py(1).rounded_full().cursor_pointer()
+        .border_1().border_color(tint(t.accent, "66")).on_click(openNotes)
+        .child(div().text_size(9.5).text_color(t.accent).child(`${notes} notes`))))
+      .when(sessions > 0, (el) => el.child(h_flex().flex_none().px(6).py(1).rounded_full().cursor_pointer()
+        .border_1().border_color(tint(t.accent, "66")).on_click(openSession)
+        .child(div().text_size(9.5).text_color(t.accent).child(`${sessions} sessions`))));
+  }
+
   diskView(t, w) {
     const d = w?.root ? this.disk.get(w.root) : null;
     if (!d) {
@@ -346,20 +467,24 @@ export default class WorkPanel extends View {
       .filter(Boolean).join(" · ");
     return v_flex().w_full().gap(3)
       .child(div().text_size(9).font_weight(600).text_color(t.dim).child("磁盘"))
-      .child(h_flex().gap(6).items_center()
+      .child(h_flex().w_full().gap(6).items_center()
         .child(this.chip(t, bad ? "NEEDS CLEANUP" : "ok", bad ? (t.blocked ?? t.dim) : (t.done ?? t.muted)))
-        .child(div().text_size(11).text_color(t.muted).child(line1 || "—")))
+        .child(div().flex_1().truncate().text_size(11).text_color(t.muted).child(line1 || "—")))
       .when(Boolean(detail), (el) => el.child(div().text_size(10).text_color(bad ? (t.blocked ?? t.muted) : t.dim).child(detail)));
   }
 
   detail(t) {
     const w = this.current();
     if (!w) return v_flex().p(12).child(div().text_size(11).text_color(t.dim).child("no work selected"));
-    const members = (w.members || []).slice(0, 10).map((m) =>
-      this.link(t, `m-${m.name}`, String(m.name || "?"), String(m.branch || "").slice(0, 22),
-        () => run("tab.new", { mod: "files-md", props: { folder: m.path }, name: `files: ${m.name}`.slice(0, 28), focus: true })));
-    const head = [w.kind, w.state, w.branch, `${w.idleDays ?? 0}d`, `${w.dirty ?? 0}*`, `${w.worktrees ?? 0} wt`]
-      .filter(Boolean).join(" · ");
+    const members = (w.members || []).slice(0, 10).map((m) => {
+      const dirty = Number(m.dirty || 0);
+      const hint = [String(m.branch || "").slice(0, 20), dirty > 0 ? `${dirty}*` : ""]
+        .filter(Boolean).join(" · ");
+      return this.link(t, `m-${m.name}`, String(m.name || "?"), hint,
+        () => run("tab.new", { mod: "files-md", props: { folder: m.path }, name: `files: ${m.name}`.slice(0, 28), focus: true }));
+    });
+    const head = [w.kind && w.kind !== w.state ? w.kind : "", w.state, w.branch && w.branch !== "-" ? w.branch : "", w.idleDays != null ? `${w.idleDays}d` : "", `${w.dirty ?? 0} dirty`,
+      (w.worktrees ?? 0) > 0 ? `${w.worktrees} wt` : ""].filter(Boolean).join(" · ");
     const parts = [
       h_flex().w_full().gap(8).items_center()
         .child(this.dot(t, w.state, 9))
@@ -371,13 +496,14 @@ export default class WorkPanel extends View {
       div().h(1).w_full().bg(tint(t.border, "99")),
       this.diskView(t, w),
       w.goal ? this.field(t, "目标", w.goal) : null,
-      w.current ? this.field(t, "当前", w.current, t.foreground) : null,
+      w.current ? this.field(t, "当前", w.current, t.muted) : null,
       w.next ? this.field(t, "下一步", w.next) : null,
       (w.members || []).length > 0
         ? v_flex().w_full().gap(1)
           .child(div().text_size(9).font_weight(600).text_color(t.dim).child(`成员 · ${(w.members || []).length}`))
           .children(members)
         : null,
+      this.knowledge(t, w),
       div().flex_1(),
     ].filter(Boolean);
     return v_flex().id("detail").w_full().gap(8).p(12).min_h(0)
@@ -393,6 +519,10 @@ export default class WorkPanel extends View {
       .child(this.kbd(t, "j/k"))
       .child(this.kbd(t, "enter"))
       .child(this.kbd(t, "/"))
+      .child(this.kbd(t, "!"))
+      .child(this.kbd(t, "i"))
+      .child(this.kbd(t, "z"))
+      .child(this.kbd(t, "s"))
       .child(div().flex_1())
       .when(Boolean(this.sweep), (el) => el.child(div().flex_none().text_size(9.5).text_color(t.dim).child(`可回收 ${this.sweep}`)))
       .when(this.hardlink === "!!", (el) => el.child(div().flex_none().text_size(9.5).text_color(t.blocked ?? t.dim).child("· 硬链 !!")));
@@ -415,40 +545,66 @@ export default class WorkPanel extends View {
       .child(this.footer(t));
   }
 
+  status(t) {
+    const bits = [`${this.visible().length}/${this.rows.length}`];
+    if (this.loading) bits.push("refreshing");
+    if (this.updatedAt) bits.push(age(this.updatedAt));
+    if (this.mode === "cleanup") bits.push("只看待清理");
+    if (this.mode === "invalid") bits.push("只看无效");
+    if (this.bodySearch) bits.push("内容匹配");
+    if (this.sort !== 1) bits.push(SORTS[this.sort]);
+    if (this.compact === true) bits.push("紧凑");
+    if (this.compact === false) bits.push("卡片");
+    return bits.join(" · ");
+  }
+
   render() {
     const t = theme();
     if (this.doc) return this.docView(t);
     const list = this.visible();
+    const roots = this.openRoots();
     const entries = list.map((w, i) => ({ w, i, flag: this.flag(w) }));
     const flagged = entries.filter((e) => e.flag);
     const rest = entries.filter((e) => !e.flag);
-    const status = this.error
-      ? `error: ${this.error}`
-      : `${list.length}/${this.rows.length}${this.loading ? " · refreshing" : ""}${this.bodySearch ? " · 内容匹配" : ""}`;
+    const invalid = rest.filter((e) => this.isInvalid(e.w));
+    const others = rest.filter((e) => !this.isInvalid(e.w));
+    const compactFor = (key) => (this.compact === true ? true : this.compact === false ? false : key !== "cleanup");
+
+    const groups = [
+      { key: "cleanup", label: "待清理", color: t.blocked ?? t.dim, rows: flagged },
+      { key: "rest", label: flagged.length ? "其他" : "全部 works", color: t.dim, rows: others },
+      { key: "invalid", label: "无效", color: t.blocked ?? t.dim, rows: invalid, dim: true },
+    ].filter((g) => g.rows.length > 0);
+
+    const body = [];
+    if (entries.length === 0 && this.loading) body.push(this.skeleton(t));
+    if (entries.length === 0 && !this.loading) {
+      body.push(v_flex().p(14).gap(4)
+        .child(div().text_size(11).text_color(t.muted).child(this.error ? "读取失败，按 r 重试" : "没有匹配的 work")));
+    }
+    for (const g of groups) {
+      const compact = g.key === "invalid" ? true : compactFor(g.key);
+      body.push(this.group(t, g.label, g.color, g.rows.length));
+      for (const e of g.rows) {
+        body.push(compact
+          ? this.compactRow(e.w, e.i, t, e.flag, roots, Boolean(g.dim))
+          : this.card(e.w, e.i, t, e.flag, roots));
+      }
+    }
+
     return v_flex().size_full().min_h(0).track_focus(this.h).on_key_down((e, cx) => this.onKey(e, cx))
       .bg(tint(t.canvas ?? t.background, "ff"))
-      // header
       .child(h_flex().px(12).py(8).gap(8).items_center().border_b(1).border_color(tint(t.border, "cc"))
-        .child(div().text_size(13).font_weight(600).text_color(t.foreground).child("Works"))
-        .child(div().flex_1().truncate().text_size(10).text_color(t.dim).child(status))
+        .child(div().flex_none().text_size(13).font_weight(600).text_color(t.foreground).child("Works"))
+        .child(div().flex_1().truncate().text_size(10).text_color(t.dim).child(this.status(t)))
         .when(flagged.length > 0, (el) => el.child(this.chip(t, `待清理 ${flagged.length}`, t.blocked ?? t.dim)))
         .when(this.error, (el) => el.child(this.chip(t, "stale", t.blocked ?? t.dim))))
-      // search
       .child(h_flex().mx(8).mt(8).mb(2).px(8).h(28).gap(6).items_center().rounded(8)
         .bg(tint(t.input ?? t.raised, "cc")).border_1().border_color(tint(t.border, "cc"))
         .child(svg("mods/work-panel/search.svg").size(12).flex_none().text_color(t.dim))
         .child(Input.new(this.input).h_full().text_size(11.5)))
-      // list + detail
       .child(v_flex().flex_1().min_h(0).gap(0)
-        .child(v_flex().flex_1().min_h(0).px(8).py(2).gap(6).overflow_y_scrollbar()
-          .when(entries.length === 0 && this.loading, (el) => el.child(this.skeleton(t)))
-          .when(entries.length === 0 && !this.loading, (el) => el.child(v_flex().p(14).gap(4)
-            .child(div().text_size(11).text_color(t.muted).child(this.error ? "读取失败，按 r 重试" : "没有匹配的 work")))
-          )
-          .when(flagged.length > 0, (el) => el.child(this.group(t, "待清理", t.blocked ?? t.dim, flagged.length)))
-          .children(flagged.map((e) => this.card(e.w, e.i, t, e.flag)))
-          .when(rest.length > 0, (el) => el.child(this.group(t, flagged.length > 0 ? "其他" : "全部 works", t.dim, rest.length)))
-          .children(rest.map((e) => this.card(e.w, e.i, t, null))))
+        .child(v_flex().flex_1().min_h(0).px(8).py(2).gap(4).overflow_y_scrollbar().children(body))
         .child(div().h(1).flex_none().bg(tint(t.border, "cc")))
         .child(v_flex().h(400).flex_none().min_h(0).px(8).py(8).overflow_y_scrollbar().children([this.detail(t)])))
       .child(this.footer(t));
