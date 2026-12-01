@@ -112,7 +112,7 @@ herdr-app
 | `z` | 切换密度：自动（其他/无效紧凑）→ 全部紧凑 → 全部卡片 |
 | `d` | 重新读取该 work 的磁盘状态 |
 | `r` | 重新读取清单缓存（面板每 60s 也会读一次） |
-| `R` | 重建清单缓存（`worktree-status.sh --json --refresh`，约 4 分钟） |
+| `R` | 重建清单缓存（`worktree-status.sh --json --refresh`，约 4 分钟）；缓存超过 1 天时也会自动重建一次 |
 | `esc` / `h` | 从文档视图返回列表 |
 | 点成员行 / `打开 work 目录` | 新 tab 用 Files 打开该 checkout |
 

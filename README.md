@@ -140,7 +140,7 @@ Copy the three mod folders and `layouts/main-work.json` into your herdr-app home
 | `z` | Cycle density: auto (其他/无效 compact) → all compact → all cards |
 | `d` | Re-read the disk status of the selection |
 | `r` | Re-read the inventory cache (also every 60 s) |
-| `R` | Rebuild the inventory cache (`worktree-status.sh --json --refresh`, ~4 min) |
+| `R` | Rebuild the inventory cache (`worktree-status.sh --json --refresh`, ~4 min); also happens by itself once the cache is a day old |
 | `esc` / `h` (document view) | Back to the list |
 | Click a member row / `打开 work 目录` | Open a `files-md` tab rooted at that checkout / work root |
 

@@ -24,6 +24,9 @@ Works panel UI, reworked in the card language of the concept mock.
 
 ### Added
 
+- When the inventory cache is more than a day old, the panel rebuilds it once per
+  process in the background (rows stay visible); the `清单已旧` chip is also the
+  manual button for the same scan.
 - The header reports the inventory cache's age (`清单 3m`) and flags it red as
   `清单已旧` past a day, because nothing rebuilds that cache on its own; `R`
   rebuilds it (`worktree-status.sh --json --refresh`) while the current rows stay

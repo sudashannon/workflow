@@ -14,6 +14,9 @@ const READ = [
   'true',
 ].join("; ");
 
+const SCAN = 'PATH="/home/linuxbrew/.linuxbrew/bin:$HOME/.local/bin:$PATH" '
+  + '"$HOME/.agents/skills/worktree-session/scripts/worktree-status.sh" --json --refresh';
+
 const STATUS = (root) =>
   `cd ${JSON.stringify(root)} 2>/dev/null && python3 "$HOME/.agents/skills/worktree-session/scripts/worktree-disk.py" status . --max-gb 5 2>&1 | tail -12; true`;
 
@@ -74,6 +77,8 @@ export default class WorkPanel extends View {
     this.updatedAt = 0;
     this.cacheAt = 0;
     this.rebuilding = false;
+    this.rebuildError = null;
+    this.autoTried = false;
     this.sweep = "";
     this.sweepMap = new Map();
     this.hardlink = "";
@@ -94,6 +99,17 @@ export default class WorkPanel extends View {
 
   refresh(cx) {
     cx.spawn(async (c) => {
+      try {
+        await this.readInventory(c);
+        await this.maybeAutoRebuild(c);
+      } catch (error) {
+        this.error = String(error?.message || error).slice(0, 120);
+      }
+      c.notify();
+    });
+  }
+
+  async readInventory(c) {
       this.loading = true;
       c.notify();
       try {
@@ -119,8 +135,6 @@ export default class WorkPanel extends View {
       this.loading = false;
       this.clamp();
       await this.fetchDisk(c, false);
-      c.notify();
-    });
   }
 
   // ---- filtering, sorting -------------------------------------------------
@@ -196,6 +210,8 @@ export default class WorkPanel extends View {
 
   onKey(e, cx) {
     const k = e.key;
+    const shift = Boolean(e.modifiers && e.modifiers.shift);
+    const char = e.key_char || k;
     if (this.typing) {
       if (k === "escape") { this.typing = false; this.h.focus(); cx.stop_propagation(); cx.notify(); }
       return;
@@ -203,17 +219,17 @@ export default class WorkPanel extends View {
     const n = this.visible().length;
     if (k === "j" || k === "down") this.sel = Math.min(n - 1, this.sel + 1);
     else if (k === "k" || k === "up") this.sel = Math.max(0, this.sel - 1);
-    else if (k === "g") this.sel = 0;
-    else if (k === "G") this.sel = Math.max(0, n - 1);
-    else if (k === "r") this.refresh(cx);
-    else if (k === "R") this.rebuild(cx);
+    else if (k === "g" && !shift) this.sel = 0;
+    else if (shift && k === "g") this.sel = Math.max(0, n - 1);
+    else if (k === "r" && !shift) this.refresh(cx);
+    else if (shift && k === "r") this.rebuild(cx);
     else if (k === "enter") this.openSession();
     else if (k === "f") this.focusTerminal();
     else if (k === "/") { this.input.focus(); }
     else if (k === "d") this.loadDisk(cx, true);
     else if (k === "s") { this.sort = (this.sort + 1) % SORTS.length; this.sel = 0; }
     else if (k === "z") { this.compact = this.compact === null ? true : this.compact === true ? false : null; }
-    else if (k === "!") { this.mode = this.mode === "cleanup" ? null : "cleanup"; this.sel = 0; }
+    else if (k === "!" || char === "!") { this.mode = this.mode === "cleanup" ? null : "cleanup"; this.sel = 0; }
     else if (k === "i") { this.mode = this.mode === "invalid" ? null : "invalid"; this.sel = 0; }
     else if (k === "escape") {
       if (this.doc) { this.doc = null; cx.notify(); }
@@ -229,22 +245,44 @@ export default class WorkPanel extends View {
     cx.notify();
   }
 
+  // A cold scan is ~4 min (git status over every member checkout); exec caps at 10.
+  async runScan() {
+    try {
+      const r = await exec("wsl.exe", ["-d", WSL, "-e", "bash", "-lc", `${SCAN} >/dev/null`], { timeout: 600000 });
+      if (r.code !== 0) {
+        this.rebuildError = String(r.stderr || `wsl exit ${r.code}`).trim().slice(0, 120) || "scan failed";
+        return false;
+      }
+      this.rebuildError = null;
+      return true;
+    } catch (error) {
+      this.rebuildError = String(error?.message || error).slice(0, 120);
+      return false;
+    }
+  }
+
+  async maybeAutoRebuild(c) {
+    if (this.autoTried || !this.cacheAt) return;
+    if (Date.now() - this.cacheAt < 86400000) return;
+    this.autoTried = true;
+    this.rebuilding = true;
+    c.notify();
+    const ok = await this.runScan();
+    this.rebuilding = false;
+    if (ok) await this.readInventory(c);
+    c.notify();
+  }
+
   rebuild(cx) {
     if (this.rebuilding) return;
     this.rebuilding = true;
+    this.rebuildError = null;
     cx.notify();
     cx.spawn(async (c) => {
-      try {
-        // A cold scan takes ~4 min (git status across every member), so give it room.
-        await exec("wsl.exe", ["-d", WSL, "-e", "bash", "-lc",
-          '"$HOME/.agents/skills/worktree-session/scripts/worktree-status.sh" --json --refresh >/dev/null 2>&1; true'],
-          { timeout: 900000 });
-      } catch (_e) {
-        // keep the previous cache; the header keeps showing its age
-      }
+      const ok = await this.runScan();
       this.rebuilding = false;
+      if (ok) await this.readInventory(c);
       c.notify();
-      this.refresh(c);
     });
   }
 
@@ -636,7 +674,11 @@ export default class WorkPanel extends View {
         .child(div().flex_1().truncate().text_size(10).text_color(t.dim).child(this.status(t)))
         .when(this.rebuilding, (el) => el.child(this.chip(t, "重建清单…", t.accent, false)))
         .when(!this.rebuilding && this.cacheAt > 0 && Date.now() - this.cacheAt > 86400000,
-          (el) => el.child(this.chip(t, "清单已旧", t.blocked ?? t.dim)))
+          (el) => el.child(this.chip(t, "清单已旧", t.blocked ?? t.dim).cursor_pointer()
+            .on_click((_e, cx) => this.rebuild(cx))))
+        .when(!this.rebuilding && Boolean(this.rebuildError),
+          (el) => el.child(this.chip(t, "重建失败", t.blocked ?? t.dim).cursor_pointer()
+            .on_click((_e, cx) => this.rebuild(cx))))
         .when(flagged.length > 0, (el) => el.child(this.chip(t, `待清理 ${flagged.length}`, t.blocked ?? t.dim)))
         .when(this.error, (el) => el.child(this.chip(t, "stale", t.blocked ?? t.dim))))
       .child(h_flex().mx(8).mt(8).mb(2).px(8).h(28).gap(6).items_center().rounded(8)
